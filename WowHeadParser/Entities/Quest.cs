@@ -3,6 +3,7 @@
  */
 using HtmlAgilityPack;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Sql;
 using System;
 using System.Collections.Generic;
@@ -30,6 +31,11 @@ namespace WowHeadParser.Entities
             public int reqlevel;
             public int side;
             public int type;
+        }
+
+        struct QuestZoneParsing
+        {
+            public int id;
         }
 
         public Quest() : base()
@@ -60,25 +66,24 @@ namespace WowHeadParser.Entities
             return GetWowheadBaseUrl() + "/quest=" + m_data.id;
         }
 
-        /* This method no longer exists */
-        //public override List<Entity> GetIdsFromZone(String zoneId, String zoneHtml)
-        //{
-        //    String pattern = @"new Listview\(\{template: 'quest', id: 'quests', name: WH.TERMS.quests, tabs: tabsRelated, parent: 'lkljbjkb574',(.*)data: (.+)\}\);";
-        //    String creatureJSon = Tools.ExtractJsonFromWithPattern(zoneHtml, pattern, 1);
+        public override List<Entity> GetIdsFromZone(String zoneId, String zoneHtml)
+        {
+            String pattern = @"new Listview\(\{\s*template:\s*'quest',\s*id:\s*'quests',\s*name:\s*WH\.TERMS\.quests,.*?data:\s*(\[[\s\S]+?\])\s*\}\);";
+            String questJSon = Tools.ExtractJsonFromWithPattern(zoneHtml, pattern);
 
-        //    List<Entity> tempArray = new List<Entity>();
-        //    if (creatureJSon != null)
-        //    {
-        //        List<CreatureTemplateParsing> parsingArray = JsonConvert.DeserializeObject<List<CreatureTemplateParsing>>(creatureJSon);
-        //        foreach (CreatureTemplateParsing creatureTemplateStruct in parsingArray)
-        //        {
-        //            Quest questTemplate = new Quest(creatureTemplateStruct.id);
-        //            tempArray.Add(questTemplate);
-        //        }
-        //    }
+            List<Entity> tempArray = new List<Entity>();
+            if (questJSon != null)
+            {
+                List<QuestZoneParsing> parsingArray = JsonConvert.DeserializeObject<List<QuestZoneParsing>>(questJSon);
+                foreach (QuestZoneParsing questTemplateStruct in parsingArray)
+                {
+                    Quest questTemplate = new Quest(questTemplateStruct.id);
+                    tempArray.Add(questTemplate);
+                }
+            }
 
-        //    return tempArray;
-        //}
+            return tempArray;
+        }
 
         public void PopulateSite()
         {
@@ -113,9 +118,12 @@ namespace WowHeadParser.Entities
 
                 if (questDataJSon != null)
                 {
-                    dynamic data = JsonConvert.DeserializeObject<dynamic>(questDataJSon);
-                    SetData(data);
-                    optionSelected = true;
+                    JObject data = JsonConvert.DeserializeObject<JObject>(questDataJSon);
+                    if (data != null)
+                    {
+                        SetData(data);
+                        optionSelected = true;
+                    }
                 }
             }
 
@@ -171,50 +179,51 @@ namespace WowHeadParser.Entities
                 return false;
         }
 
-        public void SetData(dynamic questData)
+        public void SetData(JObject questData)
         {
             // Save starter and ender IDs to avoid duplicates that Wowhead sometimes has
             List<int> starterIDs = new List<int>();
             List<int> enderIDs = new List<int>();
 
-            foreach (dynamic objective in questData.objectives)
+            foreach (JToken token in questData.Descendants())
             {
-                foreach (dynamic zoneid in objective)
+                JObject objective = token as JObject;
+                if (objective == null)
+                    continue;
+
+                JToken pointToken = objective["point"];
+                if (pointToken == null || pointToken.Type == JTokenType.Null)
+                    continue;
+
+                string point = pointToken.ToString();
+                if (point != "start" && point != "end")
+                    continue;
+
+                JToken typeToken = objective["type"];
+                if (typeToken != null && typeToken.Type != JTokenType.Null)
                 {
-                    foreach (dynamic levels in zoneid.levels)
-                    {
-                        dynamic objectiveData = levels.First;
-                        if (objectiveData is Newtonsoft.Json.Linq.JArray)
-                        {
-                            for (int i = 0; i < objectiveData.Count; i++)
-                            {
-                                if (objectiveData[i]["id"] == null)
-                                    continue;
+                    int objectiveType;
+                    if (!Int32.TryParse(typeToken.ToString(), out objectiveType) || objectiveType != 1)
+                        continue;
+                }
 
-                                int npcID = objectiveData[i]["id"].ToObject<int>();
+                JToken idToken = objective["id"];
+                if (idToken == null || idToken.Type == JTokenType.Null)
+                    continue;
 
-                                if (objectiveData[i]["point"] == "start" && !starterIDs.Contains(npcID))
-                                {
-                                    m_builderStarter.AppendFieldsValue(objectiveData[i]["id"], m_data.id);
-                                    starterIDs.Add(npcID);
-                                }
+                int npcID;
+                if (!Int32.TryParse(idToken.ToString(), out npcID) || npcID <= 0)
+                    continue;
 
-                                if (objectiveData[i]["point"] == "end" && !enderIDs.Contains(npcID))
-                                {
-                                    m_builderEnder.AppendFieldsValue(objectiveData[i]["id"], m_data.id);
-                                    enderIDs.Add(npcID);
-                                }
-                            }
-
-                        } else
-                        {
-                            if (objectiveData["point"] == "start")
-                                m_builderStarter.AppendFieldsValue(objectiveData["id"], m_data.id);
-
-                            if (objectiveData["point"] == "end")
-                                m_builderEnder.AppendFieldsValue(objectiveData["id"], m_data.id);
-                        }
-                    }
+                if (point == "start" && !starterIDs.Contains(npcID))
+                {
+                    starterIDs.Add(npcID);
+                    m_builderStarter.AppendFieldsValue(npcID, m_data.id);
+                }
+                else if (point == "end" && !enderIDs.Contains(npcID))
+                {
+                    enderIDs.Add(npcID);
+                    m_builderEnder.AppendFieldsValue(npcID, m_data.id);
                 }
             }
         }

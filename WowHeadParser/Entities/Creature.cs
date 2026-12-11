@@ -178,7 +178,7 @@ namespace WowHeadParser.Entities
         public override List<Entity> GetIdsFromZone(String zoneId, String zoneHtml)
         {
             String pattern = @"new Listview\(\{\s*template:\s*'npc',\s*id:\s*'npcs',\s*name:\s*WH\.TERMS\.npcs,\s*tabs:\s*tabsRelated,\s*parent:\s*'lkljbjkb574',.*?data:\s*(\[[\s\S]+?\])\s*\}\);";
-            String creatureJSon = Tools.ExtractJsonFromWithPattern(zoneHtml, pattern, 1);
+            String creatureJSon = Tools.ExtractJsonFromWithPattern(zoneHtml, pattern);
 
             List<Entity> tempArray = new List<Entity>();
             if (creatureJSon != null)
